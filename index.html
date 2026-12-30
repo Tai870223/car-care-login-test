@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>愛車庫登入測試</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14181d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="登入測試">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f3f5f4;color:#14181d;font:17px/1.6 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+main{max-width:600px;margin:auto;padding:calc(env(safe-area-inset-top) + 24px) 18px calc(env(safe-area-inset-bottom) + 40px)}
+h1{font-size:26px;line-height:1.3;margin:0 0 6px}h2{font-size:19px;margin:28px 0 8px}p{margin:0 0 10px}.m{color:#53605b;font-size:15px}
+button{display:block;width:100%;min-height:52px;margin:10px 0;padding:10px 16px;border:1px solid #c5cdc9;border-radius:12px;background:#fff;color:inherit;font:inherit;text-align:left}
+button.p{background:#17564a;border-color:#17564a;color:#fff;font-weight:600}button:disabled{opacity:.45}button:focus-visible{outline:3px solid #3069a6;outline-offset:2px}
+#now{padding:12px 14px;border-radius:12px;background:#fff;border:1px solid #c5cdc9;overflow-wrap:anywhere}#now.ok{background:#dff1e8;border-color:#7fb99d}#now.bad{background:#fbe6e2;border-color:#d99a90}
+ol{list-style:none;margin:0;padding:0;font-size:15px}li{padding:8px 0;border-top:1px solid #d9dfdc;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>愛車庫登入測試</h1>
+<p class="m" id="env"></p>
+<p class="m">這裡不會讀取或改動愛車庫的紀錄。測試檔寫進你的雲端硬碟後會馬上刪掉。</p>
+<p id="now" role="status">準備中…</p>
+<h2>方式一：彈出視窗</h2>
+<button class="p" id="pop" disabled>1. 用 Google 登入</button>
+<button id="drv" disabled>2. 測試寫入雲端硬碟</button>
+<button id="again" disabled>3. 模擬過期，再登入一次</button>
+<h2>方式二：整頁跳轉</h2>
+<p class="m">方式一不順時再測這個。登入後會自動回到這裡，再按上面的第 2 步。</p>
+<button id="red" disabled>用整頁跳轉登入</button>
+<h2>測試紀錄</h2>
+<ol id="log"></ol>
+<button id="copy">複製測試紀錄</button>
+<button id="clr">清除測試紀錄</button>
+</main>
+<script src="config.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),LS='care-login-test',ST='care-login-test-state',SCOPE='https://www.googleapis.com/auth/drive.file',CID=window.CID||'';
+const HOME=location.origin+location.pathname.replace(/index\.html$/,'');
+const alone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches,where=alone?'主畫面':'瀏覽器';
+const sys=(/OS (\d+[_\d]*) like Mac/.exec(navigator.userAgent)||[])[1]?.replace(/_/g,'.'),os=sys?'iOS '+sys:/Android [\d.]+/.exec(navigator.userAgent)?.[0]||'電腦';
+let token='',client=null,wait=null,rows=[];
+try{rows=JSON.parse(localStorage.getItem(LS)||'[]');if(!Array.isArray(rows))rows=[]}catch{}
+const paint=()=>{$('log').replaceChildren(...(rows.length?rows.slice().reverse():['還沒有紀錄']).map(t=>{const l=document.createElement('li');l.textContent=t;return l}))};
+/* 只記結果，登入憑證不寫進紀錄，也不存進手機 */
+const log=(t,k='')=>{rows=[...rows,new Date().toLocaleTimeString('zh-TW',{hour12:false})+'　'+where+'　'+t].slice(-60);try{localStorage.setItem(LS,JSON.stringify(rows))}catch{}$('now').textContent=t;$('now').className=k;paint()};
+const sec=t=>((Date.now()-t)/1000).toFixed(1)+' 秒';
+const btn=()=>{$('pop').disabled=!client||!!wait;$('drv').disabled=!token||!!wait;$('again').disabled=!client||!token||!!wait;$('red').disabled=!CID||!!wait};
+const stop=()=>{clearTimeout(wait?.t);wait=null;btn()};
+const got=(r,how,took)=>{if(r.error)return log(`${how}失敗：${r.error}${r.error_description?'，'+r.error_description:''}`,'bad');
+ if(!String(r.scope||'').split(' ').includes(SCOPE))return log(`${how}有回來，但沒有勾選雲端硬碟權限`,'bad');
+ token=r.access_token;btn();log(`${how}成功${took?'，花了 '+took:''}，有效 ${Math.round(r.expires_in/60)} 分鐘`,'ok')};
+const ERR={popup_failed_to_open:'登入視窗打不開',popup_closed:'登入視窗被關掉，或沒有傳回結果'};
+function ask(how,prompt){const at=Date.now();wait={how,at,t:setTimeout(()=>{stop();log(`${how}：等了兩分鐘沒有回應`,'bad')},12e4)};btn();$('now').className='';$('now').textContent='等待 Google 登入…';
+ try{client.requestAccessToken({prompt})}catch(e){stop();log(`${how}失敗：${e.message}`,'bad')}}
+async function api(u,o={}){const r=await fetch('https://www.googleapis.com/'+u,{...o,headers:{authorization:'Bearer '+token,...o.headers},signal:AbortSignal.timeout(30000)});
+ if(!r.ok){const j=await r.json().catch(()=>null);throw new Error(`HTTP ${r.status} ${j?.error?.message||''}`)}return r}
+$('pop').onclick=()=>ask('彈出視窗登入','select_account');
+$('again').onclick=()=>{token='';ask('再次登入','')};
+$('red').onclick=()=>{const s=crypto.randomUUID();try{localStorage.setItem(ST,JSON.stringify([s,Date.now()]))}catch{return log('這裡不能存資料，無法測試','bad')}log('整頁跳轉：前往 Google');
+ location.href='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:CID,redirect_uri:HOME,response_type:'token',scope:SCOPE,state:s,prompt:'select_account'})};
+$('drv').onclick=async()=>{const at=Date.now(),mark=crypto.randomUUID(),B='care'+mark;let id='',step='寫入',good=0;wait={how:'雲端硬碟',at};btn();$('now').className='';$('now').textContent='測試雲端硬碟中…';
+ try{
+  const body=`--${B}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:'愛車庫登入測試（可刪除）.json',mimeType:'application/json'})}\r\n--${B}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({mark})}\r\n--${B}--`;
+  id=(await(await api('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'content-type':'multipart/related; boundary='+B},body})).json()).id;
+  step='讀回';if((await(await api(`drive/v3/files/${id}?alt=media`)).json()).mark!==mark)throw new Error('讀回的內容不一樣');good=1;
+ }catch(e){log(`雲端硬碟${step}失敗：${e.message}`,'bad')}
+ if(id)try{await api('drive/v3/files/'+id,{method:'DELETE'});if(good)log(`雲端硬碟寫入、讀回、刪除都成功，花了 ${sec(at)}`,'ok')}catch(e){log(`測試檔沒有刪掉，請到雲端硬碟手動刪除「愛車庫登入測試（可刪除）」：${e.message}`,'bad')}
+ stop()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText([os+'　'+where,...rows].join('\n'));$('now').textContent='已複製，可以貼給 Claude'}catch{$('now').textContent='不能自動複製，請截圖'}};
+$('clr').onclick=()=>{rows=[];try{localStorage.removeItem(LS)}catch{}paint()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&wait?.t){const w=wait;setTimeout(()=>{if(wait===w)log(`${w.how}：已回到這一頁，還沒收到結果（${sec(w.at)}）`)},4000)}});
+
+$('env').textContent=`${os}，從${where}開啟`;paint();btn();
+/* 整頁跳轉回來：先把網址裡的憑證清掉，再核對是不是自己送出的 */
+if(/[#&](access_token|error)=/.test(location.hash)){const r=Object.fromEntries(new URLSearchParams(location.hash.slice(1)));history.replaceState(null,'',HOME);let s=null;try{s=JSON.parse(localStorage.getItem(ST));localStorage.removeItem(ST)}catch{}
+ if(!s||s[0]!==r.state)log('整頁跳轉有回來，但不是同一個 App 收到（核對碼不符）','bad');else got(r,'整頁跳轉登入',sec(s[1]))}
+else if(!CID)$('now').textContent='還沒有設定 Google 用戶端 ID';
+else $('now').textContent='載入 Google 登入元件…';
+if(CID){const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onerror=()=>log('Google 登入元件載入失敗','bad');
+ s.onload=()=>{client=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,callback:r=>{const w=wait;stop();got(r,w?.how||'登入',w&&sec(w.at))},error_callback:e=>{const w=wait;stop();log(`${w?.how||'登入'}失敗：${ERR[e.type]||e.type}`,'bad')}});btn();if(!token&&!$('now').className)$('now').textContent='準備好了，請按第 1 步'};document.head.append(s)}
+}
+</script>
+</body>
+</html>
